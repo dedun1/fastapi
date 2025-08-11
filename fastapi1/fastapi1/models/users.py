@@ -1,26 +1,27 @@
 from pydantic import BaseModel, Field, EmailStr
 from datetime import datetime
-from typing import Optional
 
-# 1) What we need to INSERT a new user (everything required)
-class UserInsertion(BaseModel):
-    name: str = Field(..., min_length=1, max_length=255)
-    age: int = Field(..., ge=0, le=150)
+# -------- Request model (client -> API) --------
+class UserIn(BaseModel):
+    name: str
+    age: int
     email: EmailStr
 
-# 2) What a client can send to UPDATE a user (all optional → partial update)
-class UserRequest(BaseModel):
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    age: Optional[int] = Field(None, ge=0, le=150)
-    email: Optional[EmailStr] = None
+# -------- Insertion model (server -> DB) --------
+# Mirrors what we persist. In Postgres `id` is auto-made, so it's not here.
+class UserDB(BaseModel):
+    name: str
+    age: int
+    email: EmailStr
+    created_at: datetime | None = None  # DB will set this; we fill it from ORM after insert if needed.
 
-# 3) What we RETURN to the client
-class UserResponse(BaseModel):
+# -------- Response model (API -> client) --------
+class UserOut(BaseModel):
     id: int
     name: str
     age: int
     email: EmailStr
-    created_at: Optional[datetime] = None
+    created_at: datetime | None = None
 
     class Config:
         from_attributes = True  # allows model_validate(ORM object)

@@ -1,42 +1,51 @@
 from typing import List
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import select
-from fastapi1.models.professors import ProfessorInsertion, ProfessorRequest, ProfessorResponse
+from sqlalchemy.exc import IntegrityError
+
+from fastapi1.models.professors import ProfessorIn, ProfessorDB, ProfessorOut
 from fastapi1.models.orm_models import ProfessorORM
 
-async def get_all_professors(db: Session) -> List[ProfessorResponse]:
+async def create_professor(prof: ProfessorIn, db: Session) -> ProfessorOut:
+    to_db = ProfessorDB(name=prof.name, age=prof.age, email=prof.email)
+    obj = ProfessorORM(name=to_db.name, age=to_db.age, email=to_db.email)
+    try:
+        db.add(obj)
+        db.commit()
+        db.refresh(obj)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already exists")
+    return ProfessorOut.model_validate(obj)
+
+async def get_all_professors(db: Session) -> List[ProfessorOut]:
     result = db.execute(select(ProfessorORM).order_by(ProfessorORM.id.asc()))
-    return [ProfessorResponse.model_validate(p) for p in result.scalars().all()]
+    return [ProfessorOut.model_validate(p) for p in result.scalars().all()]
 
-async def get_professor(professor_id: int, db: Session) -> ProfessorResponse:
+async def get_professor(professor_id: int, db: Session) -> ProfessorOut:
     obj = db.get(ProfessorORM, professor_id)
     if not obj:
         raise HTTPException(status_code=404, detail="Professor not found")
-    return ProfessorResponse.model_validate(obj)
+    return ProfessorOut.model_validate(obj)
 
-async def create_professor(to_insert: ProfessorInsertion, db: Session) -> ProfessorResponse:
-    obj = ProfessorORM(name=to_insert.name, age=to_insert.age, email=to_insert.email)
-    db.add(obj)
-    db.commit()
-    db.refresh(obj)
-    return ProfessorResponse.model_validate(obj)
-
-async def update_professor(professor_id: int, to_update: ProfessorRequest, db: Session) -> ProfessorResponse:
+async def update_professor(professor_id: int, prof: ProfessorIn, db: Session) -> ProfessorOut:
     obj = db.get(ProfessorORM, professor_id)
     if not obj:
         raise HTTPException(status_code=404, detail="Professor not found")
 
-    if to_update.name is not None:
-        obj.name = to_update.name
-    if to_update.age is not None:
-        obj.age = to_update.age
-    if to_update.email is not None:
-        obj.email = to_update.email
+    to_db = ProfessorDB(name=prof.name, age=prof.age, email=prof.email)
+    obj.name = to_db.name
+    obj.age = to_db.age
+    obj.email = to_db.email
 
-    db.commit()
-    db.refresh(obj)
-    return ProfessorResponse.model_validate(obj)
+    try:
+        db.commit()
+        db.refresh(obj)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already exists")
+    return ProfessorOut.model_validate(obj)
 
 async def remove_professor(professor_id: int, db: Session) -> dict:
     obj = db.get(ProfessorORM, professor_id)
@@ -45,4 +54,3 @@ async def remove_professor(professor_id: int, db: Session) -> dict:
     db.delete(obj)
     db.commit()
     return {"deleted": True, "id": professor_id}
-
